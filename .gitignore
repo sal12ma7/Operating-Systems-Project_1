@@ -1,0 +1,4 @@
+*.o
+minishell
+minishell/command_history.txt
+minishell/jobs.txt
