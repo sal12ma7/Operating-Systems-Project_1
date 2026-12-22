@@ -17,9 +17,7 @@ int is_background(char *args[])
     int i = 0;
 
     while (args[i] != NULL)
-    {
         i++;
-    }
 
     if (i > 0 && strcmp(args[i - 1], "&") == 0)
     {
@@ -33,25 +31,22 @@ int is_background(char *args[])
 /* Execute built-in commands */
 int execute_builtin(char *args[])
 {
+    /* Exit the shell */
     if (strcmp(args[0], "exit") == 0)
-    {
         return 0;
-    }
 
+    /* Change current directory */
     if (strcmp(args[0], "cd") == 0)
     {
         if (args[1] == NULL)
-        {
             printf("cd: missing directory\n");
-        }
         else if (chdir(args[1]) == -1)
-        {
             perror("cd");
-        }
 
         return 1;
     }
 
+    /* Terminate a process */
     if (strcmp(args[0], "kill") == 0)
     {
         if (args[1] == NULL)
@@ -63,16 +58,65 @@ int execute_builtin(char *args[])
             pid_t pid = atoi(args[1]);
 
             if (kill(pid, SIGTERM) == -1)
-            {
                 perror("kill");
-            }
             else
-            {
                 printf("Signal sent to process %d\n", pid);
-            }
         }
 
         return 1;
+    }
+
+    /* Add a command to the FCFS queue */
+    if (strcmp(args[0], "submit") == 0)
+    {
+        if (args[1] == NULL)
+        {
+            printf("Usage: submit <command>\n");
+            return 1;
+        }
+
+        if (strcmp(args[1], "exit") == 0 ||
+            strcmp(args[1], "cd") == 0 ||
+            strcmp(args[1], "kill") == 0 ||
+            strcmp(args[1], "submit") == 0 ||
+            strcmp(args[1], "schedule") == 0)
+        {
+            printf("This built-in command cannot be submitted.\n");
+            return 1;
+        }
+
+        char command[COMMAND_SIZE] = "";
+
+        for (int i = 1; args[i] != NULL; i++)
+        {
+            if (i > 1)
+                strncat(command, " ",
+                        COMMAND_SIZE - strlen(command) - 1);
+
+            strncat(command, args[i],
+                    COMMAND_SIZE - strlen(command) - 1);
+        }
+
+        if (enqueue_job(command))
+            printf("[FCFS Queue] Command submitted: %s\n", command);
+        else
+            printf("Failed to submit command.\n");
+
+        return 1;
+    }
+
+    /* Start FCFS scheduling */
+    if (strcmp(args[0], "schedule") == 0)
+    {
+        if (args[1] != NULL)
+        {
+            printf("Usage: schedule\n");
+            return 1;
+        }
+
+        printf("\n[FCFS Scheduler] Starting...\n");
+
+        return run_fcfs_queue();
     }
 
     return -1;
@@ -92,7 +136,7 @@ int execute_pipeline(char *args[])
     {
         if (strcmp(args[i], "|") == 0)
         {
-            if (arg_count == 0)
+            if (arg_count == 0 || command_count >= MAX_ARGS - 1)
             {
                 printf("Invalid pipeline\n");
                 return 1;
@@ -115,7 +159,7 @@ int execute_pipeline(char *args[])
         }
     }
 
-    if (arg_count == 0)
+    if (arg_count == 0 || command_count >= MAX_ARGS)
     {
         printf("Invalid pipeline\n");
         return 1;
@@ -123,12 +167,6 @@ int execute_pipeline(char *args[])
 
     commands[command_count][arg_count] = NULL;
     command_count++;
-
-    if (command_count > MAX_ARGS)
-    {
-        printf("Too many commands in pipeline\n");
-        return 1;
-    }
 
     int previous_read = -1;
     int pipe_fd[2];
@@ -198,31 +236,39 @@ int execute_pipeline(char *args[])
         }
     }
 
+    /* Wait for all pipeline processes */
     for (int i = 0; i < command_count; i++)
     {
         int status;
 
         if (waitpid(pids[i], &status, 0) == -1)
-        {
             perror("waitpid");
-        }
     }
 
     return 1;
 }
 
-/* Main execution function */
+/* Execute external commands and built-in commands */
 int execute(char *args[])
 {
-    if (args[0] == NULL)
+    if (args == NULL || args[0] == NULL)
         return 1;
 
+    /* Check background execution */
     int background = is_background(args);
 
-    if (args[0] == NULL)
+    if (background &&
+        (strcmp(args[0], "submit") == 0 ||
+         strcmp(args[0], "schedule") == 0 ||
+         strcmp(args[0], "exit") == 0 ||
+         strcmp(args[0], "cd") == 0 ||
+         strcmp(args[0], "kill") == 0))
+    {
+        printf("This built-in command cannot run in background.\n");
         return 1;
+    }
 
-    /* Check for pipelines */
+    /* Check for pipeline */
     int has_pipe = 0;
 
     for (int i = 0; args[i] != NULL; i++)
@@ -245,14 +291,11 @@ int execute(char *args[])
         return execute_pipeline(args);
     }
 
-    /* Handle built-in commands */
-    if (!background)
-    {
-        int result = execute_builtin(args);
+    /* Execute built-in commands */
+    int result = execute_builtin(args);
 
-        if (result != -1)
-            return result;
-    }
+    if (result != -1)
+        return result;
 
     /* Create command string for job information */
     char command[COMMAND_SIZE] = "";
@@ -260,12 +303,14 @@ int execute(char *args[])
     for (int i = 0; args[i] != NULL; i++)
     {
         if (i > 0)
-            strncat(command, " ", COMMAND_SIZE - strlen(command) - 1);
+            strncat(command, " ",
+                    COMMAND_SIZE - strlen(command) - 1);
 
         strncat(command, args[i],
                 COMMAND_SIZE - strlen(command) - 1);
     }
 
+    /* Create child process */
     pid_t pid = fork();
 
     if (pid < 0)

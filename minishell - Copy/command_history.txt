@@ -1,0 +1,10 @@
+ls | wc -l
+ps | wc -l
+sleep 5 &
+echo Testing_Background
+sleep 5 &
+sleep 5 &
+echo Testing_Background
+echo Testing_History
+pwd
+exit

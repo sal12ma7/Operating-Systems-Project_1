@@ -4,7 +4,7 @@ CFLAGS = -Wall -Wextra -std=c99 -pthread
 
 PROGRAM = minishell
 
-OBJECTS = main.o parser.o executor.o history.o jobs.o
+OBJECTS = main.o parser.o executor.o history.o jobs.o scheduler.o
 
 .PHONY: all run clean
 
